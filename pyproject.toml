@@ -15,6 +15,8 @@ dependencies = [
     "click>=8.4.0",
     "pandas>=2.0.0,<3",       # MLflow 3.14 requer pandas<3
     "pyarrow>=4.0.0,<25",    # MLflow 3.14 requer pyarrow<25
+    "psycopg2-binary>=2.9.12",
+    "kaleido>=1.3.0",
 ]
 
 [project.scripts]

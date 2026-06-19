@@ -80,6 +80,39 @@ class MLflowQuackBridge:
             self._pg_schema,
         )
 
+    def materialize(self, days_back: int) -> None:
+        """Materializa dados do Postgres em tabelas colunares locais do DuckDB.
+
+        Replica o padrão Langfuse (Postgres → ClickHouse): copia traces e spans
+        do Postgres para o formato colunar nativo do DuckDB, onde queries analíticas
+        são executadas com velocidade vectorizada sem precisar acessar o Postgres.
+
+        Após materializar, use execute() com queries contra as tabelas locais
+        'trace_info' e 'spans' (sem o prefixo pg_mlflow.public).
+
+        Args:
+            days_back: Número de dias de dados a materializar.
+        """
+        cutoff = f"EXTRACT(EPOCH FROM NOW() - INTERVAL '{days_back} days') * 1000"
+
+        logger.info("Materializing trace_info for last %d days...", days_back)
+        self.con.execute(f"""
+            CREATE OR REPLACE TABLE trace_info AS
+            SELECT * FROM pg_mlflow.{self._pg_schema}.trace_info
+            WHERE timestamp_ms >= {cutoff}
+        """)
+
+        logger.info("Materializing spans for last %d days...", days_back)
+        self.con.execute(f"""
+            CREATE OR REPLACE TABLE spans AS
+            SELECT * FROM pg_mlflow.{self._pg_schema}.spans
+            WHERE trace_id IN (SELECT request_id FROM trace_info)
+        """)
+
+        trace_count = self.con.execute("SELECT COUNT(*) FROM trace_info").fetchone()[0]
+        span_count = self.con.execute("SELECT COUNT(*) FROM spans").fetchone()[0]
+        logger.info("Materialized %d traces, %d spans into DuckDB columnar format", trace_count, span_count)
+
     def execute(self, query: str) -> pd.DataFrame:
         """Executa uma query SQL arbitrária e retorna o resultado como DataFrame.
 
